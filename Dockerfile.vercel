@@ -4,6 +4,8 @@ RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && install-php-extensions pdo_mysql mbstring curl fileinfo \
     && printf '%s\n' 'upload_max_filesize=9M' 'post_max_size=45M' 'max_file_uploads=10' > "$PHP_INI_DIR/conf.d/uploads.ini"
 
+RUN install-php-extensions mongodb
+
 FROM base AS dependencies
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 RUN apk add --no-cache unzip
