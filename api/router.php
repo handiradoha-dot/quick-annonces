@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/includes/security.php';
 require_once dirname(__DIR__) . '/includes/auth.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
+require_once dirname(__DIR__) . '/includes/mongodb_sync.php';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $path = trim((string)($_GET['route'] ?? parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH)), '/');
 $parts = explode('/', preg_replace('#^api/?#', '', $path));
@@ -291,6 +292,14 @@ try {
     if ($resource === 'alerts' && $method === 'GET') { $current=requireUser(); $stmt=$pdo->prepare('SELECT id,search_query,city,max_price,category_id,is_active,created_at FROM search_alerts WHERE user_id=? ORDER BY created_at DESC'); $stmt->execute([$current['id']]); respond(['alerts'=>$stmt->fetchAll()]); }
     if ($resource === 'alerts' && $method === 'POST') { $current=requireUser(); requireCsrf(); $data=input(); $query=trim((string)($data['query']??'')); if($query===''||mb_strlen($query)>255) respond(['error'=>'Enter a search up to 255 characters.'],422); $stmt=$pdo->prepare('INSERT INTO search_alerts (user_id,search_query,city,max_price,category_id) VALUES (?,?,?,?,?)'); $stmt->execute([$current['id'],$query,trim((string)($data['city']??''))?:null,$data['max_price']??null,$data['category_id']??null]); respond(['id'=>(int)$pdo->lastInsertId()],201); }
 
+    if ($resource === 'admin' && $sub === 'mongodb' && $method === 'GET') {
+        // Sprint 5: admin-only connection test for MongoDB Atlas.
+        $current=requireUser(); requireAdmin($current);
+        if (!mongoIsConfigured()) respond(['ok'=>false,'error'=>'MONGODB_URI or the PHP mongodb extension is missing.'],503);
+        try { mongoPing(); mongoEnsureIndexes(); $count=annoncesValideesCollection()->countDocuments(); }
+        catch (Throwable $mongoError) { error_log('QuickAnnonces MongoDB ping failed: '.get_class($mongoError).': '.$mongoError->getMessage()); respond(['ok'=>false,'error'=>'MongoDB Atlas connection failed.'],503); }
+        respond(['ok'=>true,'database'=>mongoDatabaseName(),'collection'=>MONGODB_COLLECTION_ANNONCES,'documents'=>$count]);
+    }
     if ($resource === 'admin' && $sub === 'listings' && $method === 'GET') { $current=requireUser(); requireAdmin($current); $status=$_GET['status']??'pending'; if($status==='all') { $stmt=$pdo->query('SELECT id FROM annonce ORDER BY created_at DESC LIMIT 100'); } else { if(!in_array($status,['pending','approved','rejected','sold','archived','expired'],true)) respond(['error'=>'Invalid status filter.'],422); if($status==='expired') { $stmt=$pdo->query("SELECT id FROM annonce WHERE status='expired' OR (status='approved' AND date_expiration<CURDATE()) ORDER BY created_at DESC LIMIT 100"); } elseif($status==='approved') { $stmt=$pdo->query("SELECT id FROM annonce WHERE status='approved' AND (date_expiration IS NULL OR date_expiration>=CURDATE()) ORDER BY created_at DESC LIMIT 100"); } else { $stmt=$pdo->prepare('SELECT id FROM annonce WHERE status=? ORDER BY created_at DESC LIMIT 100'); $stmt->execute([$status]); } } respond(['listings'=>listingsByIds($pdo,$stmt->fetchAll(PDO::FETCH_COLUMN))]); }
     if ($resource === 'admin' && $sub === 'listings' && $id && $method === 'PATCH') {
         $current=requireUser(); requireAdmin($current); requireCsrf(); $data=input(); $status=$data['status']??'';
@@ -301,6 +310,8 @@ try {
         $stmt->execute([$status,trim((string)($data['moderation_note']??''))?:null,$current['id'],$id]);
         if($status==='approved') setPublicationDates($pdo,$id);
         $pdo->commit();
+        // Sprint 5: copy the validated announcement into MongoDB Atlas.
+        if($status==='approved') syncAnnonceValideeToMongo($pdo,$id);
         respond(['listing'=>listing($pdo,$id)]);
     }
 

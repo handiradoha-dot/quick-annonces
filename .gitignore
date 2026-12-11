@@ -11,3 +11,7 @@
 /node_modules/
 /storage/*
 !/storage/.gitkeep
+
+# Python (Sprint 5 analysis)
+.venv/
+__pycache__/

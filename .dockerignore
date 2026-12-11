@@ -13,3 +13,5 @@ node_modules
 pdf_extract.py
 
 .push-prep
+.venv
+__pycache__
