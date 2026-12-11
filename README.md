@@ -53,6 +53,7 @@ An announcement is created as `pending` with its publication date set to `CURDAT
 | `CRON_SECRET` | A long random secret used to authorize the scheduled expiration endpoint |
 | `APP_URL` | The public site address used in reset emails, e.g. `https://your-app.vercel.app` (optional on Vercel: `VERCEL_PROJECT_PRODUCTION_URL` is used when it is unset) |
 | `RESEND_API_KEY` | API key from [Resend](https://resend.com), used to send password reset emails |
+| `MONGODB_URI` | MongoDB Atlas connection string (`mongodb+srv://…`); keep it private |
 | `MAIL_FROM` | Sender, e.g. `QuickAnnonces <no-reply@your-domain.com>`; the domain must be verified in Resend |
 
 Keep `DB_PASSWORD`, `CLOUDINARY_API_SECRET`, `RESEND_API_KEY`, and `AUTH_SECRET` in Vercel environment variables. Never commit their values to the repository or share them in chat.
@@ -75,6 +76,45 @@ php -S 127.0.0.1:8000 dev-router.php
 3. Open `http://127.0.0.1:8000/`. `dev-router.php` serves files from `public/` and forwards `/api/*` requests into the existing API router. Fill the ignored root `.env` with the Aiven TLS settings, writer account, Cloudinary keys, and a random `AUTH_SECRET` before testing account or upload workflows. Keep `readonly_user` out of `DB_USER`, because the API creates and updates records.
 
 The root `ca.pem` is used for verified MySQL TLS. `composer install` creates `vendor/` and a lockfile; neither was present in this workspace when checked. The production Docker image currently resolves the Cloudinary dependency during its image build.
+
+## Sprint 5 – MongoDB Atlas and Python analysis
+
+When an administrator validates an announcement (`PATCH /api/admin/listings/{id}` with `status=approved`), PHP commits the MySQL change, reads the announcement from MySQL and upserts it into MongoDB Atlas, database `quickannonces`, collection `annonces_validees`:
+
+```js
+{ annonce_id: 125, titre: "PC Portable HP", categorie: "Informatique", ville: "Tanger",
+  prix: 4500, vendeur: "Ali", date_validation: ISODate(), statut: "validee" }
+```
+
+`annonce_id` is the upsert key and has a unique index, so validating twice never creates a duplicate. Rejecting or deleting an announcement removes its document. If MongoDB is unreachable the MySQL validation still succeeds; the response carries `mongodb_synced: false` and the error is logged.
+
+| File | Role |
+| --- | --- |
+| `config/mongodb.php` | MongoDB Atlas client from `MONGODB_URI` (and optional `MONGODB_DB`, default `quickannonces`) |
+| `includes/mongodb_sync.php` | Builds the document from MySQL and inserts it after validation |
+| `api/admin/mongodb.php` → `GET /api/admin/mongodb` | Admin-only connection test (ping, indexes, document count) |
+| `scripts/mongodb_test_connection.php` | Same test from the command line |
+| `scripts/mongodb_sync_existing.php` | One-time copy of announcements approved before this sprint (safe to rerun) |
+| `mongodb/requetes_mongodb.js` | Compass filters and aggregation pipelines (by city, average price, by category) |
+| `analyse/analyse_annonces.py` | PyMongo + Pandas + Matplotlib report |
+
+### Setup
+
+1. MongoDB Atlas: project `QuickAnnonces`, a free cluster, a database user with read/write access, and Network Access `0.0.0.0/0` (Vercel has no fixed IP). Copy the `mongodb+srv://…` connection string.
+2. Vercel → Project Settings → Environment Variables: add `MONGODB_URI` (Production and Preview), then redeploy. `Dockerfile.vercel` installs the PHP `mongodb` extension and Composer installs `mongodb/mongodb`.
+3. Locally, put `MONGODB_URI=` in `.env`, enable `extension=mongodb` in WAMP's PHP (download `php_mongodb.dll` from PECL matching your PHP version), then `composer install` and `php scripts/mongodb_test_connection.php`.
+4. Validate an announcement in `admin.html` and check it in MongoDB Compass (`quickannonces` → `annonces_validees`).
+
+### Python report
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r analyse/requirements.txt
+python analyse/analyse_annonces.py
+```
+
+The script reads `MONGODB_URI` from the environment or `.env`, prints the count and average price per city and per category, and writes `analyse/rapport_annonces_ville.csv` and `analyse/graphique_annonces_ville.png`.
 
 ## Backend layout
 

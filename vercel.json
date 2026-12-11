@@ -20,6 +20,7 @@
     { "source": "/api/conversations/:id/messages", "destination": "/api/users/conversations.php?messages=1" },
     { "source": "/api/conversations", "destination": "/api/users/conversations.php" },
     { "source": "/api/alerts", "destination": "/api/users/alerts.php" },
+    { "source": "/api/admin/mongodb", "destination": "/api/admin/mongodb.php" },
     { "source": "/api/admin/listings/:id", "destination": "/api/admin/annonces.php" },
     { "source": "/api/admin/listings", "destination": "/api/admin/annonces.php" }
   ],
