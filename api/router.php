@@ -292,6 +292,14 @@ try {
     if ($resource === 'alerts' && $method === 'GET') { $current=requireUser(); $stmt=$pdo->prepare('SELECT id,search_query,city,max_price,category_id,is_active,created_at FROM search_alerts WHERE user_id=? ORDER BY created_at DESC'); $stmt->execute([$current['id']]); respond(['alerts'=>$stmt->fetchAll()]); }
     if ($resource === 'alerts' && $method === 'POST') { $current=requireUser(); requireCsrf(); $data=input(); $query=trim((string)($data['query']??'')); if($query===''||mb_strlen($query)>255) respond(['error'=>'Enter a search up to 255 characters.'],422); $stmt=$pdo->prepare('INSERT INTO search_alerts (user_id,search_query,city,max_price,category_id) VALUES (?,?,?,?,?)'); $stmt->execute([$current['id'],$query,trim((string)($data['city']??''))?:null,$data['max_price']??null,$data['category_id']??null]); respond(['id'=>(int)$pdo->lastInsertId()],201); }
 
+    if ($resource === 'admin' && $sub === 'mongodb' && $method === 'POST') {
+        // Sprint 5: admin-only retry of the MongoDB copy for all approved announcements.
+        $current=requireUser(); requireAdmin($current); requireCsrf();
+        if (!mongoIsConfigured()) respond(['ok'=>false,'error'=>'MONGODB_URI or the PHP mongodb extension is missing.'],503);
+        $report=syncAllApprovedToMongo($pdo);
+        $ok=$report['synced']===$report['total'];
+        respond(['ok'=>$ok]+$report,$ok?200:503);
+    }
     if ($resource === 'admin' && $sub === 'mongodb' && $method === 'GET') {
         // Sprint 5: admin-only connection test for MongoDB Atlas.
         $current=requireUser(); requireAdmin($current);
@@ -311,8 +319,10 @@ try {
         if($status==='approved') setPublicationDates($pdo,$id);
         $pdo->commit();
         // Sprint 5: copy the validated announcement into MongoDB Atlas.
-        if($status==='approved') syncAnnonceValideeToMongo($pdo,$id);
-        respond(['listing'=>listing($pdo,$id)]);
+        $result=['listing'=>null];
+        if($status==='approved') $result['mongodb_synced']=syncAnnonceValideeToMongo($pdo,$id);
+        $result['listing']=listing($pdo,$id);
+        respond($result);
     }
 
     respond(['error'=>'Route not found.'],404);

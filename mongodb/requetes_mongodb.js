@@ -31,6 +31,8 @@ db.annonces_validees.find({ prix: { $gt: 3000 } });
 
 // Annonces de la catégorie Informatique
 db.annonces_validees.find({ categorie: "Informatique" });
+// Nom exact de la catégorie dans l'application
+db.annonces_validees.find({ categorie: "Informatique / PC" });
 
 // ---------------------------------------------------------------
 // Étape 6 – Agrégations

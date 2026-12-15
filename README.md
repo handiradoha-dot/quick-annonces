@@ -82,17 +82,19 @@ The root `ca.pem` is used for verified MySQL TLS. `composer install` creates `ve
 When an administrator validates an announcement (`PATCH /api/admin/listings/{id}` with `status=approved`), PHP commits the MySQL change, reads the announcement from MySQL and upserts it into MongoDB Atlas, database `quickannonces`, collection `annonces_validees`:
 
 ```js
-{ annonce_id: 125, titre: "PC Portable HP", categorie: "Informatique", ville: "Tanger",
-  prix: 4500, vendeur: "Ali", date_validation: ISODate(), statut: "validee" }
+{ annonce_id: 125, titre: "PC Portable HP", description: "Ordinateur portable...",
+  categorie: "Informatique / PC", ville: "Tanger", prix: 4500, devise: "MAD",
+  vendeur: "Ali", date_validation: ISODate(), statut: "validee" }
 ```
 
-`annonce_id` is the upsert key and has a unique index, so validating twice never creates a duplicate. Rejecting or deleting an announcement removes its document. If MongoDB is unreachable the MySQL validation still succeeds; the response carries `mongodb_synced: false` and the error is logged.
+`annonce_id` is the upsert key and has a unique index, so validating twice never creates a duplicate, and `date_validation` keeps the first validation. Documents are never removed automatically, even if the announcement is later rejected or deleted. If MongoDB is unreachable the MySQL validation still succeeds; the response carries `mongodb_synced: false` and the error is logged.
 
 | File | Role |
 | --- | --- |
 | `config/mongodb.php` | MongoDB Atlas client from `MONGODB_URI` (and optional `MONGODB_DB`, default `quickannonces`) |
 | `includes/mongodb_sync.php` | Builds the document from MySQL and inserts it after validation |
 | `api/admin/mongodb.php` → `GET /api/admin/mongodb` | Admin-only connection test (ping, indexes, document count) |
+| `POST /api/admin/mongodb` | Admin-only retry: copies every approved announcement again |
 | `scripts/mongodb_test_connection.php` | Same test from the command line |
 | `scripts/mongodb_sync_existing.php` | One-time copy of announcements approved before this sprint (safe to rerun) |
 | `mongodb/requetes_mongodb.js` | Compass filters and aggregation pipelines (by city, average price, by category) |
@@ -104,6 +106,15 @@ When an administrator validates an announcement (`PATCH /api/admin/listings/{id}
 2. Vercel → Project Settings → Environment Variables: add `MONGODB_URI` (Production and Preview), then redeploy. `Dockerfile.vercel` installs the PHP `mongodb` extension and Composer installs `mongodb/mongodb`.
 3. Locally, put `MONGODB_URI=` in `.env`, enable `extension=mongodb` in WAMP's PHP (download `php_mongodb.dll` from PECL matching your PHP version), then `composer install` and `php scripts/mongodb_test_connection.php`.
 4. Validate an announcement in `admin.html` and check it in MongoDB Compass (`quickannonces` → `annonces_validees`).
+
+Retry a failed copy from the browser console while signed in on `admin.html`:
+
+```js
+const me = await (await fetch('/api/auth/me')).json();
+await (await fetch('/api/admin/mongodb', { method: 'POST', headers: { 'X-CSRF-Token': me.csrf } })).json();
+```
+
+MongoDB Compass: New connection → paste the `mongodb+srv://…` string → Connect → `quickannonces` → `annonces_validees`. Paste a filter such as `{ ville: "Tanger" }` or `{ prix: { $gt: 3000 } }` in the Filter bar, and the pipelines in the Aggregations tab.
 
 ### Python report
 
