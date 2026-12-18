@@ -157,7 +157,7 @@ function publishPage() {
   shell(`<div style="max-width:820px;margin:auto">${pageTitle("Créer une nouvelle annonce", "Choisissez le type d’annonce et complétez les informations.")}
   <div class="two-col section"><button class="panel type-choice" data-type="À vendre" style="text-align:left"><span class="eyebrow">À vendre</span><h2>Je souhaite vendre</h2><p>Je souhaite vendre un article, un bien ou un service.</p><span class="btn btn-outline">Choisir</span></button><button class="panel type-choice" data-type="Je recherche" style="text-align:left"><span class="eyebrow">Je recherche</span><h2>Je recherche</h2><p>Je recherche un article, un bien ou un service.</p><span class="btn btn-outline">Choisir</span></button></div>
   <form id="publish-form" class="panel section"><h2>Informations de l’annonce</h2><div class="field"><label for="ad-title">Titre de l’annonce</label><input id="ad-title" name="title" placeholder="Ex : iPhone 13 en très bon état" required></div>
-  <div class="two-col"><div class="field"><label>Catégorie</label><select name="category" required ${state.categoryStatus !== "ready" ? "disabled" : ""}><option value="">${state.categoryStatus === "loading" ? "Chargement des catégories..." : state.categoryStatus === "error" ? "Catégories indisponibles" : "Sélectionner une catégorie"}</option>${categories.map(c=>`<option>${escapeHTML(c)}</option>`).join("")}</select>${state.categoryStatus === "error" ? `<small class="meta">Vérifiez la connexion à Aiven et rechargez la page.</small>` : ""}</div><div class="field"><label>Prix en MAD</label><input name="price" type="number" min="0" placeholder="Prix en MAD" required></div></div>
+  <div class="two-col"><div class="field"><label>Catégorie</label><select name="category" required ${state.categoryStatus !== "ready" ? "disabled" : ""}><option value="">${state.categoryStatus === "loading" ? "Chargement des catégories..." : state.categoryStatus === "error" ? "Catégories indisponibles" : "Sélectionner une catégorie"}</option>${categories.map(c=>`<option>${escapeHTML(c)}</option>`).join("")}</select>${state.categoryStatus === "error" ? `<small class="meta">Vérifiez la connexion à TiDB Cloud et rechargez la page.</small>` : ""}</div><div class="field"><label>Prix en MAD</label><input name="price" type="number" min="0" placeholder="Prix en MAD" required></div></div>
   <div class="two-col"><div class="field"><label>Localisation</label><select name="city"><option>Tanger</option><option>Tétouan</option><option>Rabat</option><option>Casablanca</option><option>Fès</option><option>Marrakech</option></select></div><div class="field"><label>État</label><select name="condition"><option>Neuf</option><option>Très bon état</option><option>Bon état</option><option>État correct</option></select></div></div>
   <div class="field"><label>Description</label><textarea name="description" placeholder="Décrivez votre annonce..." required></textarea></div><div class="field"><label>Photos (JPG ou JPEG, 8 Mo max, 5 photos max)</label><input name="images[]" type="file" accept="image/jpeg,.jpg,.jpeg" multiple></div>
   <div class="actions"><button class="btn btn-primary">Publier l’annonce</button><a class="btn btn-outline" href="#/my-ads">Annuler</a></div><p class="small">Votre annonce sera visible après validation par un administrateur.</p></form></div>`);
@@ -227,7 +227,7 @@ function adminPage() {
     : state.currentUser.role !== "admin"
       ? `<div class="empty">Accès réservé aux administrateurs.</div>`
       : `<div class="panel"><div class="section-heading"><h2>Annonces à modérer</h2><span class="pill">Données du serveur</span></div><div class="tabs">${[["pending", "En attente"], ["approved", "Validées"], ["rejected", "Refusées"], ["all", "Toutes"]].map(([value, label]) => `<button class="tab ${state.adminFilter === value ? "active" : ""}" data-admin-filter="${value}">${label}</button>`).join("")}</div><div id="moderation-list" class="empty">Chargement…</div></div>
-        <section class="panel section"><div class="section-heading"><div><h2>Rapports de la base de données</h2><p>Résultats calculés à partir des procédures, de la vue et des filtres Aiven.</p></div></div>
+        <section class="panel section"><div class="section-heading"><div><h2>Rapports de la base de données</h2><p>Résultats calculés à partir des procédures, de la vue et des filtres de la base de données.</p></div></div>
         <div class="report-actions">
           <button class="btn btn-outline" data-run-report="vtt">Annonces VTT</button>
           <button class="btn btn-outline" data-run-report="cheapest-pc">PC le moins cher</button>
@@ -687,7 +687,7 @@ async function startBackend() {
     state.apiStatus = "error";
     state.categoryStatus = "error";
     render();
-    toast("Ouvrez QuickAnnonces via FrankenPHP pour charger les données d’Aiven.");
+    toast("Ouvrez QuickAnnonces via FrankenPHP pour charger les données de TiDB Cloud.");
     return;
   }
   const categoriesTask = refreshCategories().catch(error => {
@@ -695,8 +695,8 @@ async function startBackend() {
     categorySlugs.clear();
     state.categoryStatus = "error";
     render();
-    console.error("Could not load categories from Aiven:", error);
-    toast(`Catégories Aiven indisponibles : ${error.message}`);
+    console.error("Could not load categories from TiDB Cloud:", error);
+    toast(`Catégories TiDB Cloud indisponibles : ${error.message}`);
   });
   const sessionTask = apiRequest("auth/me").then(session => {
     state.currentUser = session.user || null; state.csrf = session.csrf || null;

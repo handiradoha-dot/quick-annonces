@@ -22,7 +22,10 @@ function db(): PDO
     if (!is_file($ca)) throw new RuntimeException('Database TLS certificate is unavailable.');
 
     if (!defined('PDO::MYSQL_ATTR_SSL_CA')) {
-        throw new RuntimeException('PDO MySQL SSL support is required for the Aiven connection.');
+        throw new RuntimeException('PDO MySQL SSL support is required for the TiDB connection.');
+    }
+    if (!defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
+        throw new RuntimeException('PDO MySQL server certificate verification is required for the TiDB connection.');
     }
 
     $options = [
@@ -30,14 +33,14 @@ function db(): PDO
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
         PDO::MYSQL_ATTR_SSL_CA => $ca,
+        PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => true,
     ];
-    if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
     try {
         $pdo = new PDO("mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4", $user, $password, $options);
     } catch (PDOException $e) {
         $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
-        error_log('QuickAnnonces Aiven connection failed; SQLSTATE ' . $sqlState);
-        throw new RuntimeException('Database connection failed. Verify the DB settings, network access, and Aiven CA certificate.');
+        error_log('QuickAnnonces TiDB connection failed; SQLSTATE ' . $sqlState);
+        throw new RuntimeException('Database connection failed. Verify the DB settings, network access, and TiDB CA certificate.');
     }
     return $pdo;
 }
