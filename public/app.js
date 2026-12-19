@@ -240,8 +240,24 @@ function adminPage() {
         <div id="admin-report-results" class="report-results notice" aria-live="polite">Choisissez un rapport pour afficher les résultats.</div></section>`;
   shell(`${pageTitle("Administration", "Modérez les annonces et consultez les rapports de la base de données.")}${content}`);
 }
-function sellerPage() {
-  shell(`${pageTitle("Profil vendeur", "Les profils publics et évaluations ne sont pas encore connectés à la base de données.")}<div class="panel"><a class="btn btn-primary" href="#/search">Voir les annonces</a></div>`);
+function sellerPage(id) {
+  const sellerId = Number(id);
+  if (!Number.isSafeInteger(sellerId) || sellerId < 1) {
+    shell(`${pageTitle("Compte du membre")}<div class="empty">Compte introuvable.</div><a class="btn btn-outline" href="#/admin">Retour à l’administration</a>`);
+    return;
+  }
+  shell(`${pageTitle("Compte du membre", "Informations du compte et historique des annonces.")}<div id="admin-seller-profile" class="panel section"><div class="empty">Chargement du compte…</div></div>`);
+  apiRequest(`admin/users/${sellerId}`).then(({ user, listings: rows }) => {
+    if (currentRoute().page !== "seller" || Number(currentRoute().id) !== sellerId) return;
+    const host = $("#admin-seller-profile");
+    if (!host) return;
+    const memberSince = new Date(String(user.created_at || "").replace(" ", "T") + "Z");
+    const joined = Number.isNaN(memberSince.getTime()) ? "Date indisponible" : memberSince.toLocaleDateString("fr-MA", { year: "numeric", month: "long", day: "numeric" });
+    host.innerHTML = `<div class="profile-head"><div class="avatar">${escapeHTML(profileInitials(user.full_name))}</div><div><h2>${escapeHTML(user.full_name)}</h2><div class="meta">${escapeHTML(user.email)}</div></div></div><div class="seller-account-details"><span><strong>Ville</strong>${escapeHTML(user.city || "Non renseignée")}</span><span><strong>Rôle</strong>${escapeHTML(user.role)}</span><span><strong>Membre depuis</strong>${escapeHTML(joined)}</span></div><a class="btn btn-outline" href="#/admin">Retour à l’administration</a><section class="section"><h2>Annonces du membre</h2>${rows.length ? `<div class="seller-listings">${rows.map(row => { const item = liveListing(row); return `<a class="match-row seller-listing" href="#/detail/${item.id}"><div><strong>${escapeHTML(item.title)}</strong><div class="meta">${escapeHTML(item.city)} · ${escapeHTML(item.status)}</div></div><span class="price">${money(item.price)}</span></a>`; }).join("")}</div>` : `<div class="empty">Ce membre n’a pas encore publié d’annonce.</div>`}</section>`;
+  }).catch(error => {
+    const host = $("#admin-seller-profile");
+    if (host) host.innerHTML = `<div class="empty">${escapeHTML(error.message)}</div><a class="btn btn-outline" href="#/admin">Retour à l’administration</a>`;
+  });
 }
 function notFoundPage() { shell(`<div class="empty"><div class="emoji">🧭</div><h2>Page introuvable</h2><p>La page demandée n’existe pas dans cette maquette.</p><a class="btn btn-primary" href="#/home">Retour à l’accueil</a></div>`); }
 function escapeHTML(value = "") { return String(value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;" }[ch])); }
@@ -299,7 +315,7 @@ function render() {
     case "security": securityPage(); break;
     case "dashboard": dashboardPage(); break;
     case "admin": adminPage(); break;
-    case "seller": sellerPage(); break;
+    case "seller": sellerPage(id); break;
     default: notFoundPage();
   }
 }
@@ -360,6 +376,7 @@ async function apiRequest(path, options = {}) {
     endpoint = match ? `/api/conversations/${match[1]}/messages` : "/api/conversations";
   } else if (route === "alerts") endpoint = "/api/alerts";
   else if (route === "admin/listings") endpoint = "/api/admin/listings";
+  else if (route.startsWith("admin/users/")) endpoint = `/api/admin/users/${route.split("/")[2]}`;
   else if (route.startsWith("admin/listings/")) endpoint = `/api/admin/listings/${route.split("/")[2]}`;
   else if (route.startsWith("listings/") && route.endsWith("/comments")) endpoint = `/api/listings/${route.split("/")[1]}/comments`;
   else if (route.startsWith("listings/")) endpoint = `/api/listings/${route.split("/")[1]}`;
@@ -525,7 +542,7 @@ async function loadAdmin() {
       const extraPhotos = images.length > 1
         ? `<div class="moderation-thumbnails" aria-label="Autres photos de l’annonce">${images.slice(1).map((image, index) => `<img src="${escapeHTML(image.image_url)}" alt="Photo ${index + 2} de ${escapeHTML(item.title)}" loading="lazy">`).join("")}</div>`
         : "";
-      return `<div class="match-row" data-id="${item.id}"><div class="mini-visual">${visual}</div><div><span class="pill">${escapeHTML(item.type)}</span><strong style="display:block;margin-top:6px">${escapeHTML(item.title)}</strong><div class="price">${money(item.price)}</div><div class="meta">📍 ${escapeHTML(item.city)} · ${escapeHTML(item.seller)}</div>${extraPhotos}</div><div><span class="pill">${escapeHTML(row.status)}</span><div class="actions" style="margin-top:10px"><button class="btn btn-primary" data-moderate="validé">Valider</button><button class="btn btn-danger" data-moderate="refusé">Refuser</button></div></div></div>`;
+      return `<div class="match-row" data-id="${item.id}"><div class="mini-visual">${visual}</div><div><span class="pill">${escapeHTML(item.type)}</span><strong style="display:block;margin-top:6px">${escapeHTML(item.title)}</strong><div class="price">${money(item.price)}</div><div class="meta">📍 ${escapeHTML(item.city)} · <a class="seller-profile-link" href="#/seller/${item.user_id}">${escapeHTML(item.seller)}</a></div>${extraPhotos}</div><div><span class="pill">${escapeHTML(row.status)}</span><div class="actions" style="margin-top:10px"><button class="btn btn-primary" data-moderate="validé">Valider</button><button class="btn btn-danger" data-moderate="refusé">Refuser</button></div></div></div>`;
     }).join("") || `<div class="empty">Aucune annonce à modérer.</div>`;
   } catch (error) { showApiError(error); }
 }

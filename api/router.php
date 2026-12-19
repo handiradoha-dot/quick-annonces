@@ -340,6 +340,21 @@ try {
         }
     }
     if (!empty($listingSubmissionLock) && isset($pdo) && $pdo instanceof PDO) {
+    if ($resource === 'admin' && $sub === 'users' && $id && $method === 'GET') {
+        $current = requireUser();
+        requireAdmin($current);
+        $userStmt = $pdo->prepare('SELECT id, full_name, email, city, role, created_at FROM users WHERE id=?');
+        $userStmt->execute([$id]);
+        $member = $userStmt->fetch(PDO::FETCH_ASSOC);
+        $userStmt->closeCursor();
+        if (!$member) respond(['error' => 'Member not found.'], 404);
+
+        $listingStmt = $pdo->prepare('SELECT id FROM annonce WHERE user_id=? ORDER BY created_at DESC, id DESC LIMIT 100');
+        $listingStmt->execute([$id]);
+        $listingIds = $listingStmt->fetchAll(PDO::FETCH_COLUMN);
+        $listingStmt->closeCursor();
+        respond(['user' => $member, 'listings' => listingsByIds($pdo, $listingIds)]);
+    }
         try { $releaseStmt=$pdo->prepare('SELECT RELEASE_LOCK(?)'); $releaseStmt->execute([$listingSubmissionLock]); $releaseStmt->closeCursor(); }
         catch (Throwable $lockError) { error_log('QuickAnnonces submission lock release failed: ' . get_class($lockError)); }
     }
