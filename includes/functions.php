@@ -98,6 +98,25 @@ function listingsForReport(PDO $pdo, array $rows): array
     return listingsByIds($pdo, $ids);
 }
 
+/** Preserve the former AFTER INSERT snapshot trigger on TiDB, which has no triggers. */
+function copyAnnouncementToArchive(PDO $pdo, int $announcementId): void
+{
+    $stmt = $pdo->prepare(
+        'INSERT INTO CopieAnnonce (
+            original_annonce_id, user_id, category_id, annonce_type, title,
+            description, price, currency, city, item_condition, status
+         )
+         SELECT id, user_id, category_id, annonce_type, title,
+                description, price, currency, city, item_condition, status
+         FROM annonce
+         WHERE id = ?'
+    );
+    $stmt->execute([$announcementId]);
+    if ($stmt->rowCount() !== 1) {
+        throw new RuntimeException('Announcement snapshot could not be created.');
+    }
+}
+
 final class UploadValidationException extends RuntimeException {}
 
 function saveImage(array $file, int $position, array &$uploadedPublicIds): ?array
@@ -191,5 +210,5 @@ function sendMail(string $to, string $subject, string $text): void
 // Fill dates only for legacy listings that do not already have them.
 function setPublicationDates(PDO $pdo, int $id): void
 {
-    $pdo->prepare('UPDATE annonce SET date_expiration=COALESCE(date_expiration,calculer_date_expiration(COALESCE(date_publication,CURDATE()))), date_publication=COALESCE(date_publication,CURDATE()) WHERE id=?')->execute([$id]);
+    $pdo->prepare('UPDATE annonce SET date_expiration=COALESCE(date_expiration,DATE_ADD(COALESCE(date_publication,CURDATE()), INTERVAL 30 DAY)), date_publication=COALESCE(date_publication,CURDATE()) WHERE id=?')->execute([$id]);
 }

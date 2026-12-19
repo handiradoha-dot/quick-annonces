@@ -1,10 +1,10 @@
 # QuickAnnonces
 
-QuickAnnonces serves one home page at `public/index.html`, with dedicated login, registration, account, and admin pages in `public/`. The PHP endpoints are organized under `api/`, configuration under `config/`, and shared helpers under `includes/`. Form requests go to PHP, which stores records in Aiven MySQL and uploads photos to Cloudinary. The root `Dockerfile.vercel` runs the app with FrankenPHP on Vercel.
+QuickAnnonces serves one home page at `public/index.html`, with dedicated login, registration, account, and admin pages in `public/`. The PHP endpoints are organized under `api/`, configuration under `config/`, and shared helpers under `includes/`. Form requests go to PHP, which stores records in TiDB Cloud (MySQL compatible) and uploads photos to Cloudinary. The root `Dockerfile.vercel` runs the app with FrankenPHP on Vercel.
 
 ## Before deploying
 
-1. Load `quickannonces_database.sql` into the Aiven database named `quickannonces`. The SQL creates the tables, phone and image format checks, expiration and reporting routines, announcement triggers, copy table, and Tanger view; it is written for a new, empty database. If you already imported it into Aiven's `defaultdb`, set `DB_NAME=defaultdb` instead.
+1. Ensure the migrated TiDB Cloud database `quick_annonce` contains the existing QuickAnnonces tables, routines, triggers, and views. This application update does not migrate or modify database schema or data.
 2. Set the environment variables listed below in Vercel for Preview and Production, then redeploy.
 3. Register the intended administrator, then promote that account directly in MySQL. Replace the example address below with the registered administrator's email:
 
@@ -12,40 +12,37 @@ QuickAnnonces serves one home page at `public/index.html`, with dedicated login,
 UPDATE users SET role = 'admin' WHERE email = 'your-admin-email@example.com';
 ```
 
-For an existing Aiven installation, `quickannonces_expiration_functions.sql` remains the migration path and targets `defaultdb`. The main schema now includes the expiration columns, status, and routines for new installations. Back up an existing database and verify what is already installed before applying any migration; do not run the new-install schema against an existing database.
+The SQL files in this repository are database setup and maintenance materials; review them against your TiDB Cloud database before running any script. This connection migration does not apply schema changes.
 
-The sample announcement data is in `quickannonces_seed_annonces.sql`. It targets the existing `defaultdb`, uses the updated `youssef.benali@gmail.com` and `salma.elidrissi@gmail.com` accounts, and safely skips rows already present. Run this file only after those accounts and the `vehicules`, `velo`, and `informatique-pc` categories exist. Its inserts use the database triggers for publication dates and archiving.
+The sample announcement data is in `quickannonces_seed_annonces.sql`. It contains legacy database selection settings; review and update them for the target TiDB database before running. It uses the `youssef.benali@gmail.com` and `salma.elidrissi@gmail.com` accounts and expects the `vehicules`, `velo`, and `informatique-pc` categories to exist.
 
-The previously completed cleanup of sample rows `annonce.id` 34–36 and `categories.id` 8–10 is recorded in `quickannonces_cleanup_test_rows.sql`. It deletes reviews first, verifies the IDs are absent and reports the user count, then commits. This is a one-time maintenance script for the existing `defaultdb`, not part of new database setup.
+The previously completed cleanup of sample rows `annonce.id` 34–36 and `categories.id` 8–10 is recorded in `quickannonces_cleanup_test_rows.sql`. It deletes reviews first, verifies the IDs are absent and reports the user count, then commits. This is a historical one-time maintenance script; review its database selection and target rows before use.
 
-The expiration feature requires `date_publication` and `date_expiration` columns, an `expired` value in the `annonce.status` enum, and the `calculer_date_expiration` function and `desactiver_annonces_expirees` procedure. Do not rerun the migration blindly: it adds columns and drops/recreates routines. Check the target database first:
+The TiDB application does not call stored routines: it calculates the 30-day expiration date in PHP-issued SQL and the protected maintenance endpoint updates expired rows directly. TiDB Cloud does not support the stored procedures, functions, or triggers in the original MySQL setup files. TiDB alternatives are provided in `quickannonces_tidb_database.sql` and `quickannonces_tidb_expiration_migration.sql`; the original SQL files are retained as historical backups. Review the target database before applying any migration. The expiration migration includes an enum change and a date backfill, so test it against a disposable database first.
 
 ```sql
-USE defaultdb;
+-- Select the intended TiDB database before running these inspection queries.
 SHOW COLUMNS FROM annonce LIKE 'date_publication';
 SHOW COLUMNS FROM annonce LIKE 'date_expiration';
 SHOW COLUMNS FROM annonce LIKE 'status';
-SELECT ROUTINE_NAME, ROUTINE_TYPE
-FROM information_schema.ROUTINES
-WHERE ROUTINE_SCHEMA = DATABASE()
-  AND ROUTINE_NAME IN ('calculer_date_expiration', 'desactiver_annonces_expirees');
+SELECT DISTINCT status FROM annonce ORDER BY status;
 ```
 
-If anything is missing, take a backup and apply only the missing schema/routine changes from `quickannonces_expiration_functions.sql`; do not rerun its `ALTER TABLE` or `DROP ...` statements without confirming they are safe for the current database.
+If the expiration columns or status value are missing, back up first, review `quickannonces_tidb_expiration_migration.sql`, and test it against a disposable database before applying it to a populated database. Do not run the original `quickannonces_expiration_functions.sql` on TiDB.
 
-Vercel runs the expiration procedure daily at 02:00 UTC through `/api/maintenance/expiration`. Set a long random `CRON_SECRET` in Vercel's Production environment (and Preview if scheduled previews are enabled), then redeploy. The endpoint requires `Authorization: Bearer <CRON_SECRET>` and reports the number of rows changed. Local setup uses the same variable in `.env`; invoke the endpoint manually with that bearer token to test it. If deploying outside Vercel, configure an equivalent daily scheduler to call the protected endpoint.
+Vercel calls the expiration maintenance endpoint daily at 02:00 UTC through `/api/maintenance/expiration`. Set a long random `CRON_SECRET` in Vercel's Production environment (and Preview if scheduled previews are enabled), then redeploy. The endpoint requires `Authorization: Bearer <CRON_SECRET>` and reports the number of rows changed. Local setup uses the same variable in `.env`; invoke the endpoint manually with that bearer token to test it. If deploying outside Vercel, configure an equivalent daily scheduler to call the protected endpoint.
 
-An announcement is created as `pending` with its publication date set to `CURDATE()` and its expiration date calculated by the MySQL function. It remains hidden until moderation. Approval does not reset those dates. The public listing API also excludes dates already past in MySQL, so an announcement does not remain publicly active while waiting for the scheduled procedure.
+An announcement is created as `pending` with its publication date set to `CURDATE()` and its expiration date set 30 days later. The API also writes the former trigger's `CopieAnnonce` snapshot in the same transaction as creation. It remains hidden until moderation. Approval does not reset those dates. The public listing API excludes dates already past, so an announcement does not remain publicly active while waiting for the scheduled procedure.
 
 ## Vercel environment variables
 
 | Name | Value |
 | --- | --- |
-| `DB_HOST` | Aiven host: `mysql-34da4a91-quick-announce-2.c.aivencloud.com` |
-| `DB_PORT` | `20440` |
-| `DB_NAME` | `defaultdb` for the current Aiven setup, where the tables were created |
-| `DB_USER` | The configured application writer account (for example `annonce_user`); do not use `readonly_user` for the API |
-| `DB_PASSWORD` | The password for that Aiven account; do not paste it into chat or source files |
+| `DB_HOST` | `gateway01.ap-northeast-1.prod.aws.tidbcloud.com` |
+| `DB_PORT` | `4000` |
+| `DB_NAME` | `quick_annonce` |
+| `DB_USER` | The TiDB Cloud database username shown in the connection settings |
+| `DB_PASSWORD` | Set the TiDB password securely in Vercel; do not put it in source files |
 | `CLOUDINARY_CLOUD_NAME` | `xth8g9ff` |
 | `CLOUDINARY_API_KEY` | The API key shown in Cloudinary |
 | `CLOUDINARY_API_SECRET` | Your current Cloudinary API secret; keep it private |
@@ -58,7 +55,9 @@ An announcement is created as `pending` with its publication date set to `CURDAT
 
 Keep `DB_PASSWORD`, `CLOUDINARY_API_SECRET`, `RESEND_API_KEY`, and `AUTH_SECRET` in Vercel environment variables. Never commit their values to the repository or share them in chat.
 
-The public Aiven CA certificate `ca.pem` is included at the project root and used directly for the database TLS connection. TLS verification stays enabled.
+The TiDB CA certificate `ca.pem` is included at the project root and used for verified TLS. PDO MySQL is configured to use this CA and requires server certificate verification. The Vercel Docker build copies the project root into `/app`, so this certificate is included in the deployed image. The Docker image installs the `pdo_mysql` extension.
+
+Confirm the TiDB Cloud firewall allows connections from Vercel. Vercel functions use a changing outbound IP pool by default; if TiDB is restricted to specific IPs, configure Vercel Static IPs where available and add the addresses shown for the configured regions to TiDB's authorized network list. Do not assume your development computer's allowed IP also covers Vercel.
 
 For local development, fill in the ignored root `.env` file (or copy `.env.example` first) with your credentials and a random `AUTH_SECRET` of at least 32 characters. `config/env.php` loads `.env` locally; environment variables already set by the process take precedence. `.env` is ignored by Git and excluded from the Docker build. In Vercel, set the same variable names in Project Settings → Environment Variables, then redeploy.
 
@@ -73,9 +72,9 @@ composer install
 php -S 127.0.0.1:8000 dev-router.php
 ```
 
-3. Open `http://127.0.0.1:8000/`. `dev-router.php` serves files from `public/` and forwards `/api/*` requests into the existing API router. Fill the ignored root `.env` with the Aiven TLS settings, writer account, Cloudinary keys, and a random `AUTH_SECRET` before testing account or upload workflows. Keep `readonly_user` out of `DB_USER`, because the API creates and updates records.
+3. Open `http://127.0.0.1:8000/`. `dev-router.php` serves files from `public/` and forwards `/api/*` requests into the existing API router. Fill the ignored root `.env` with the TiDB connection settings, database password, Cloudinary keys, and a random `AUTH_SECRET` before testing account or upload workflows.
 
-The root `ca.pem` is used for verified MySQL TLS. `composer install` creates `vendor/` and a lockfile; neither was present in this workspace when checked. The production Docker image currently resolves the Cloudinary dependency during its image build.
+The root `ca.pem` is used for verified MySQL TLS. `composer install` creates `vendor/` and a lockfile; the production Docker image resolves the Cloudinary dependency during its image build.
 
 ## Sprint 5 – MongoDB Atlas and Python analysis
 
@@ -141,6 +140,7 @@ The script reads `MONGODB_URI` from the environment or `.env`, prints the count 
 - Password reset: `POST /api/auth/forgot` emails a one-hour, single-use link (`login.html#/reset/<token>`) through Resend; `POST /api/auth/reset` sets the new password. Tokens are stored hashed in `password_reset_tokens`.
 - Listings: approved listing search/detail, create (pending moderation), owner's listings, edit and delete API operations.
 - Photos: JPG and JPEG uploads up to 8 MB each (maximum five per listing) are MIME-checked by PHP and sent to Cloudinary; URLs and public IDs are stored in MySQL. Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in Vercel or the local `.env`.
+- Listing deletion: only the owner or an administrator can delete a listing. The API destroys only Cloudinary public IDs stored for that listing; on a Cloudinary failure, it logs the error, rolls back the SQL transaction, and keeps the listing and image IDs so the same authorized delete can be retried. A prior partial success is safe to retry because Cloudinary's `not found` result is accepted. This uses the existing schema and does not add a background retry queue.
 - Admin reports: VTT/Vélo, cheapest PC, announcement count by publication date, totals by city, the Tanger SQL view, recent Rabat announcements and Audi A4 Diesel listings after 2016.
 - Favorites, comments, buyer/seller conversations and messages, saved search alerts, and administrator moderation API.
 - The active frontend and its CSS/JavaScript live in `public/`; the JSON API has separate endpoint files under `api/`.
@@ -151,5 +151,5 @@ The script reads `MONGODB_URI` from the environment or `.env`, prints the count 
 - A user promoted to admin in MySQL must log out and log in again; the role is read from the session cookie.
 - Registration does not verify email or phone; the original design's verification badges are not implemented as real verification.
 - Dashboard analytics, QuickMatch recommendations, comparison, and seller profile screens are still design demonstrations; their backend workflows are not connected yet.
-- Aiven TLS connectivity, announcement CRUD in a rolled-back transaction, stored procedures, the date function, Tanger view and both special filters were checked against the configured database. Cloudinary uploads, Resend delivery and the Docker/Vercel build still need a real deployment check.
+- Prior database connectivity, announcement CRUD in a rolled-back transaction, stored procedures, the date function, Tanger view and both special filters were checked against the former configured database. TiDB Cloud connectivity, Cloudinary uploads, Resend delivery and the Docker/Vercel build still need a real deployment check.
 - Use Vercel's Container preset if the project is detected as a different framework. `Dockerfile.vercel` is intentionally named to take precedence when another framework is detected.

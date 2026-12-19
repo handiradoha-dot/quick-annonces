@@ -35,9 +35,8 @@ try {
     $pdo = db();
     if ($resource === 'health' && $method === 'GET') { $pdo->query('SELECT 1'); respond(['ok' => true]); }
     if ($resource === 'maintenance' && $sub === 'expiration' && $method === 'GET') {
-        $stmt = $pdo->query('CALL desactiver_annonces_expirees(@p_nb)');
-        $stmt->closeCursor();
-        $updated = (int)$pdo->query('SELECT @p_nb')->fetchColumn();
+        $stmt = $pdo->query("UPDATE annonce SET status='expired' WHERE date_expiration < CURDATE() AND status <> 'expired'");
+        $updated = $stmt->rowCount();
         respond(['ok' => true, 'updated' => $updated]);
     }
     if ($resource === 'categories' && $method === 'GET') respond(['categories' => $pdo->query('SELECT id, name, slug FROM categories ORDER BY id')->fetchAll()]);
@@ -47,27 +46,30 @@ try {
         requireAdmin($current);
 
         if ($sub === 'vtt') {
-            respond(['listings' => listingsForReport($pdo, procedureRows($pdo, 'CALL sp_annonces_vtt_velo()'))]);
+            $stmt = $pdo->query("SELECT a.id FROM annonce a JOIN categories c ON c.id=a.category_id WHERE LOWER(c.name)='vélo' AND (LOWER(a.title) LIKE '%vtt%' OR LOWER(a.description) LIKE '%vtt%')");
+            respond(['listings' => listingsForReport($pdo, $stmt->fetchAll(PDO::FETCH_ASSOC))]);
         }
         if ($sub === 'cheapest-pc') {
-            $items = listingsForReport($pdo, procedureRows($pdo, 'CALL sp_pc_moins_cher()'));
+            $stmt = $pdo->query("SELECT id FROM annonce WHERE LOWER(title) LIKE '%pc%' OR LOWER(description) LIKE '%pc%' ORDER BY price ASC LIMIT 1");
+            $items = listingsForReport($pdo, $stmt->fetchAll(PDO::FETCH_ASSOC));
             respond(['listing' => $items[0] ?? null]);
         }
         if ($sub === 'count-by-date') {
             $date = trim((string)($_GET['date'] ?? ''));
             $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
             if (!$parsedDate || $parsedDate->format('Y-m-d') !== $date) respond(['error' => 'Choose a valid date.'], 422);
-            $stmt = $pdo->prepare('SELECT fn_nb_annonces_date(?)');
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM annonce WHERE COALESCE(date_publication, DATE(created_at)) = ?');
             $stmt->execute([$date]);
             $count = (int)$stmt->fetchColumn();
             $stmt->closeCursor();
             respond(['date' => $date, 'count' => $count]);
         }
         if ($sub === 'by-city') {
-            respond(['cities' => procedureRows($pdo, 'CALL sp_total_annonces_par_ville()')]);
+            $stmt = $pdo->query('SELECT city, COUNT(*) AS total_annonces FROM annonce GROUP BY city ORDER BY total_annonces DESC, city ASC');
+            respond(['cities' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
         }
         if ($sub === 'tanger') {
-            $stmt = $pdo->query('SELECT id FROM VueAnnoncesTanger ORDER BY created_at DESC, id DESC LIMIT 100');
+            $stmt = $pdo->query("SELECT id FROM annonce WHERE LOWER(city)='tanger' ORDER BY created_at DESC, id DESC LIMIT 100");
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             $stmt->closeCursor();
             respond(['listings' => listingsForReport($pdo, $rows)]);
@@ -203,8 +205,9 @@ try {
             if ($imageRow !== null) $imageRows[] = $imageRow;
         }
         $pdo->beginTransaction();
-        $q=$pdo->prepare('INSERT INTO annonce (user_id,category_id,annonce_type,title,description,price,city,item_condition,date_publication,date_expiration) VALUES (?,?,?,?,?,?,?,?,CURDATE(),calculer_date_expiration(CURDATE()))');
+        $q=$pdo->prepare('INSERT INTO annonce (user_id,category_id,annonce_type,title,description,price,city,item_condition,date_publication,date_expiration) VALUES (?,?,?,?,?,?,?,?,CURDATE(),DATE_ADD(CURDATE(), INTERVAL 30 DAY))');
         $q->execute([$current['id'],$categoryId,$type,$title,$description,$price,$city,$condition]); $newId=(int)$pdo->lastInsertId();
+        copyAnnouncementToArchive($pdo, $newId);
         if ($imageRows) {
             $imageValues = [];
             $imageParams = [];
