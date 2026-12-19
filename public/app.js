@@ -344,6 +344,46 @@ window.addEventListener("hashchange", render);
 window.addEventListener("DOMContentLoaded", render);
 render();
 
+function startBrandIntro() {
+  const intro = $("#brand-intro");
+  if (!intro || currentRoute().page !== "home" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  try {
+    if (sessionStorage.getItem("quickannonces-intro-seen")) return;
+    sessionStorage.setItem("quickannonces-intro-seen", "1");
+  } catch (_) {
+    // If session storage is unavailable, this one page load still gets one intro.
+  }
+
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(fallback);
+    intro.removeEventListener("animationend", onAnimationEnd);
+    document.body.classList.remove("intro-playing");
+    intro.setAttribute("aria-hidden", "true");
+    document.body.classList.add("home-arrive");
+    setTimeout(() => document.body.classList.remove("home-arrive"), 1500);
+  };
+  const onAnimationEnd = event => {
+    if (event.target === intro && event.animationName === "intro-scene-out") finish();
+  };
+  intro.setAttribute("aria-hidden", "false");
+  intro.addEventListener("animationend", onAnimationEnd);
+  $("#intro-skip")?.addEventListener("click", finish, { once: true });
+  document.body.classList.add("intro-playing");
+  const introContent = $(".intro-content", intro);
+  const introLogo = $(".topbar .logo-mark");
+  if (introContent && introLogo) {
+    const from = introContent.getBoundingClientRect();
+    const to = introLogo.getBoundingClientRect();
+    introContent.style.setProperty("--dock-x", `${to.left + to.width / 2 - (from.left + from.width / 2)}px`);
+    introContent.style.setProperty("--dock-y", `${to.top + to.height / 2 - (from.top + from.height / 2)}px`);
+  }
+  const fallback = setTimeout(finish, 5200);
+}
+startBrandIntro();
+
 // Live API integration: keep the existing screens and styling, replacing demo
 // actions with same-origin PHP requests when the API is available.
 state.currentUser = null;
